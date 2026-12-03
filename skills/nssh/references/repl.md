@@ -135,5 +135,4 @@ limited to 2 MiB before and after suffix expansion, 1,000 unique targets,
 100 commands, and 10,000 host/command pairs.
 
 Incremental output streaming, selected-result diffs, a multi-select completion
-picker, and a Rust frontend are deferred. See
-[frontend-alternatives.md](frontend-alternatives.md) for the evaluated Rust design.
+picker, and a Rust frontend are deferred.

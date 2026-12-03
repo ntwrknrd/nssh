@@ -1,6 +1,6 @@
 ---
 name: nssh
-description: Develop, operate, and troubleshoot nssh, an OpenSSH-compatible wrapper used to resolve inventory and automatically authenticate or log in to servers, switches, and other SSH targets through external credential providers. Use for nssh CLI, REPL, and SCP usage, automatic SSH authentication, configuration, inventory, credentials, connection behavior, proxies, host keys, recordings, logs, migration, architecture, or repository changes. Do not use for generic OpenSSH, SCP, device-access, or credential-provider questions unrelated to nssh.
+description: Develop, operate, and troubleshoot nssh, the OpenSSH-compatible wrapper that resolves inventory and automatically logs in to servers, switches, and other SSH targets via external credential providers. Use for nssh CLI, REPL, SCP, config, inventory, credentials, connections, proxies, host keys, recordings, logs, migration, or repository changes. Not for generic OpenSSH, SCP, device-access, or credential-provider questions unrelated to nssh.
 ---
 
 # nssh
@@ -19,10 +19,6 @@ skill references relative to that file and repository documents and source
 within the selected checkout. Native XDG configuration and credential providers
 retain runtime ownership.
 
-Use this skill for nssh support and repository work. nssh preserves OpenSSH
-command behavior while adding inventory resolution and credential-backed
-automatic authentication for servers, switches, and other SSH targets.
-
 ## First Moves
 
 1. Identify whether the user is asking about usage, automatic authentication,
@@ -39,18 +35,40 @@ automatic authentication for servers, switches, and other SSH targets.
 4. Treat the selected checkout and revision as the target command surface.
    Verify installed versions, tags, or releases before calling any version
    current or latest.
-5. For upgrades from 0.2.x, read the migration reference before suggesting
-   init, reset, uninstall, config, inventory, or credential changes. The 0.2
-   vault is not a 0.3 credential provider.
 
-## Progressive References
+## References
 
-Read [the nssh reference index](references/index.md) and load only the terminal
-reference selected by its request-specific conditions.
+Load the smallest set that covers the request:
+
+- For config files, includes, inventory groups, local inventory, NetBox,
+  containerlab, credential providers, or auth mappings, read
+  [configuration-inventory-credentials.md](references/configuration-inventory-credentials.md).
+- For `nssh repl` grammar, multi-host execution, history, or terminal behavior,
+  read [repl.md](references/repl.md).
+- For the deferred Rust frontend evaluation and rebuilding it against current Go
+  code, read [frontend-alternatives.md](references/frontend-alternatives.md).
+- For connect or SCP behavior, fuzzy matching, provider refresh, agent
+  operations, host keys, legacy SSH fixes, managed proxies, recordings, logs,
+  benchmarks, or diagnostics, read
+  [connections-logs-troubleshooting.md](references/connections-logs-troubleshooting.md).
+- For highlighting configuration, the Junos profile, remote-command output, or
+  the interactive PTY highlighting boundary, read
+  [terminal-highlighting.md](references/terminal-highlighting.md).
+- For an upgrade from nssh 0.2.x to 0.3.x, read
+  [migration-0.2-to-0.3.md](references/migration-0.2-to-0.3.md) before
+  suggesting init, reset, uninstall, config, inventory, or credential changes.
+  The 0.2 vault is not a 0.3 credential provider. The reference covers
+  backups, YAML initialization, OpenSSH import, context/inventory conversion,
+  external credentials, retained or obsolete files, validation, and rollback.
+
+Read both configuration and connection references only when troubleshooting a
+resolved host requires tracing inheritance or auth into runtime behavior. Read
+the migration reference first for upgrade requests; add another reference only
+when the user also needs post-migration internals or troubleshooting.
 
 ## Workflow
 
-1. Load only the references selected by the index, then inspect generated help,
+1. Load only the references selected above, then inspect generated help,
    config examples, source, or runtime state needed for the request.
 2. For automatic-login failures, trace the resolved inventory identity, merged
    auth mapping, external provider reference, username agreement, askpass
