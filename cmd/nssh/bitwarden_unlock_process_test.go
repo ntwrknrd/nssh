@@ -50,6 +50,7 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
 		record, statusInterrupt bool
+		literal                 bool
 		banner                  string // when the fake ssh prints its banner, relative to askpass
 		cold                    bool   // warm_session: false
 		eager                   bool   // no configured username, so lookup runs during resolution
@@ -59,6 +60,7 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 		unlocks                 int
 	}{
 		{name: "record warm", record: true, typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
+		{name: "record literal", literal: true, cold: true, record: true, typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
 		{name: "record request scoped", record: true, cold: true, eager: true, typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
 		{name: "interrupt during status", statusInterrupt: true, typed: []string{unlockTestWrong + "\r", "\x03"}, unlocks: 1, exit: 130},
 		{name: "banner before prompt", banner: "before", typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
@@ -79,7 +81,11 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 			if tc.statusInterrupt {
 				f.env = append(f.env, "NSSH_DELAY_STATUS=1")
 			}
-			output := f.connect(t, tc.typed, tc.early)
+			var args []string
+			if tc.literal {
+				args = []string{"--target"}
+			}
+			output := f.connect(t, tc.typed, tc.early, args...)
 			log := f.log()
 			if tc.record {
 				if !strings.Contains(log, "recorded ssh") || strings.Contains(log, "captured secret") {
@@ -154,6 +160,15 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 		}
 	})
 
+	t.Run("recorder PTY does not make a pipe interactive", func(t *testing.T) {
+		f := newUnlockFixture(t, binary, "before", false, false)
+		cmd := exec.Command(binary, unlockTestHost)
+		cmd.Env = append(f.env, "NSSH_RECORD=1", "NSSH_FORBID_UNLOCK=1")
+		output, err := cmd.CombinedOutput()
+		if err == nil || strings.Contains(f.log(), "bw unlock") || !strings.Contains(f.log(), "recorded ssh") {
+			t.Errorf("unexpected recorded pipe behavior: %v %s %s", err, output, f.log())
+		}
+	})
 	t.Run("invalidated warm session", func(t *testing.T) {
 		f := newUnlockFixture(t, binary, "before", false, false)
 		f.connect(t, []string{unlockTestMaster + "\r"}, false)
@@ -162,6 +177,30 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 		log := f.log()
 		if !strings.Contains(log, "warm session rejected") || strings.Count(log, "ssh authenticated") != 1 || strings.Count(log, "bw unlock\n") != 1 || !strings.Contains(output, "falling back to manual password entry") || strings.Contains(output, "Vault is locked") {
 			t.Error("unexpected expired session fallback", log, output)
+		}
+	})
+	t.Run("managed proxy BatchMode", func(t *testing.T) {
+		f := newUnlockFixture(t, binary, "before", false, false)
+		path := filepath.Join(f.dir, "config/nssh/config.yaml")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, _, _ := strings.Cut(string(data), "      hosts:")
+		writeProcessFile(t, path, config+`      hosts:
+        edge01.example.net:
+          ssh:
+            options:
+              ProxyJump: jump.example.net
+        jump.example.net:
+          group: lab
+          ssh:
+            options:
+              BatchMode: true
+`, 0600)
+		output := f.connect(t, []string{"\x03"}, false)
+		if strings.Contains(f.log(), "bw unlock") || !strings.Contains(f.log(), "managed proxy") {
+			t.Errorf("unexpected proxy policy: %s %s", output, f.log())
 		}
 	})
 	t.Run("BatchMode never prompts", func(t *testing.T) {
@@ -344,6 +383,9 @@ func fakeBitwarden(args []string) int {
 		return 1
 	}
 	unlockLog("bw unlock")
+	if os.Getenv("NSSH_FORBID_UNLOCK") == "1" {
+		return 0
+	}
 	time.Sleep(300 * time.Millisecond)
 	state, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -382,6 +424,9 @@ func fakeUnlockSSH(args []string) int {
 		return 255
 	}
 	unlockLog("ssh connect")
+	if strings.Contains(strings.Join(args, " "), "jump.example.net") {
+		unlockLog("managed proxy")
+	}
 	banner := func() { fmt.Println("*** example banner ***") }
 	if os.Getenv("NSSH_UNLOCK_BANNER") != "during" {
 		banner()
@@ -442,11 +487,13 @@ func fakeRecorder(args []string) int {
 			}
 		}
 	}
-	state, err := term.MakeRaw(0)
-	if err != nil {
-		return 1
+	if term.IsTerminal(0) {
+		state, err := term.MakeRaw(0)
+		if err != nil {
+			return 1
+		}
+		defer func() { _ = term.Restore(0, state) }()
 	}
-	defer func() { _ = term.Restore(0, state) }()
 	cmd := exec.Command("/bin/sh", "-c", args[i+1])
 	cmd.Env = append(os.Environ(), "NSSH_UNLOCK_FAKE=")
 	terminal, err := pty.Start(cmd)
