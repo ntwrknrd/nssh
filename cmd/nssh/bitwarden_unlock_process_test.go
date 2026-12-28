@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +32,8 @@ const (
 // fake bw and a fake ssh. It uses no network, vault, or real credential.
 func TestBitwardenUnlockProcess(t *testing.T) {
 	switch os.Getenv("NSSH_UNLOCK_FAKE") {
+	case "asciinema":
+		os.Exit(fakeRecorder(os.Args[slices.Index(os.Args, "--")+1:]))
 	case "bw":
 		os.Exit(fakeBitwarden(os.Args[slices.Index(os.Args, "--")+1:]))
 	case "ssh":
@@ -45,15 +48,19 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name    string
-		banner  string // when the fake ssh prints its banner, relative to askpass
-		cold    bool   // warm_session: false
-		eager   bool   // no configured username, so lookup runs during resolution
-		early   bool   // type before bw shows its prompt
-		typed   []string
-		exit    int
-		unlocks int
+		name                    string
+		record, statusInterrupt bool
+		banner                  string // when the fake ssh prints its banner, relative to askpass
+		cold                    bool   // warm_session: false
+		eager                   bool   // no configured username, so lookup runs during resolution
+		early                   bool   // type before bw shows its prompt
+		typed                   []string
+		exit                    int
+		unlocks                 int
 	}{
+		{name: "record warm", record: true, typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
+		{name: "record request scoped", record: true, cold: true, eager: true, typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
+		{name: "interrupt during status", statusInterrupt: true, typed: []string{unlockTestWrong + "\r", "\x03"}, unlocks: 1, exit: 130},
 		{name: "banner before prompt", banner: "before", typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
 		{name: "banner during prompt", banner: "during", typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
 		{name: "typed before prompt", early: true, typed: []string{unlockTestMaster + "\r"}, unlocks: 1},
@@ -66,8 +73,26 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newUnlockFixture(t, binary, tc.banner, tc.cold, tc.eager)
+			if tc.record {
+				f.env = append(f.env, "NSSH_RECORD=1")
+			}
+			if tc.statusInterrupt {
+				f.env = append(f.env, "NSSH_DELAY_STATUS=1")
+			}
 			output := f.connect(t, tc.typed, tc.early)
 			log := f.log()
+			if tc.record {
+				if !strings.Contains(log, "recorded ssh") || strings.Contains(log, "captured secret") {
+					t.Error("recording missing or captured secret")
+				}
+			}
+			if tc.statusInterrupt {
+				var pid int
+				_, after, _ := strings.Cut(log, "status pid ")
+				if _, err := fmt.Sscan(after, &pid); err != nil || pid <= 0 || syscall.Kill(pid, 0) != syscall.ESRCH {
+					t.Error("status did not start or was not reaped")
+				}
+			}
 
 			// stty lists control characters such as ^V after the exit marker.
 			session, _, _ := strings.Cut(output, "[exit=")
@@ -129,6 +154,16 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 		}
 	})
 
+	t.Run("invalidated warm session", func(t *testing.T) {
+		f := newUnlockFixture(t, binary, "before", false, false)
+		f.connect(t, []string{unlockTestMaster + "\r"}, false)
+		writeProcessFile(t, filepath.Join(f.dir, "invalidate"), "", 0600)
+		output := f.connect(t, nil, false)
+		log := f.log()
+		if !strings.Contains(log, "warm session rejected") || strings.Count(log, "ssh authenticated") != 1 || strings.Count(log, "bw unlock\n") != 1 || !strings.Contains(output, "falling back to manual password entry") || strings.Contains(output, "Vault is locked") {
+			t.Error("unexpected expired session fallback", log, output)
+		}
+	})
 	t.Run("BatchMode never prompts", func(t *testing.T) {
 		f := newUnlockFixture(t, binary, "before", false, false)
 		output := f.connect(t, nil, false, "-o", "BatchMode=yes")
@@ -180,7 +215,7 @@ inventory:
         %s:
           group: lab
 `, !cold, username, unlockTestHost), 0600)
-	for _, name := range []string{"bw", "ssh"} {
+	for _, name := range []string{"bw", "ssh", "asciinema"} {
 		script := fmt.Sprintf("#!/bin/sh\nNSSH_UNLOCK_FAKE=%s exec \"$NSSH_UNLOCK_BINARY\" -test.run='^TestBitwardenUnlockProcess$' -- \"$@\"\n", name)
 		writeProcessFile(t, filepath.Join(dir, "bin", name), script, 0700)
 	}
@@ -223,7 +258,9 @@ func (f *unlockFixture) connect(t *testing.T, typed []string, early bool, args .
 	started := strings.Count(f.log(), "bw unlock\n")
 	for i, text := range typed {
 		ready := func() bool { return strings.Count(output.String(), unlockTestPrompt) > i }
-		if early {
+		if text == "\x03" && i > 0 {
+			ready = func() bool { return strings.Contains(f.log(), "status pid ") }
+		} else if early {
 			ready = func() bool { return strings.Count(f.log(), "bw unlock\n") > started+i }
 		}
 		// A build that never prompts exits here; the assertions report it.
@@ -284,9 +321,18 @@ func unlockLog(format string, args ...any) {
 func fakeBitwarden(args []string) int {
 	switch args[0] {
 	case "status":
+		if os.Getenv("NSSH_DELAY_STATUS") == "1" {
+			unlockLog("status pid %d", os.Getpid())
+			time.Sleep(6 * time.Second)
+		}
 		fmt.Print(`{"status":"locked"}`)
 		return 0
 	case "get":
+		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), "invalidate")); err == nil {
+			unlockLog("warm session rejected")
+			fmt.Fprintln(os.Stderr, "Vault is locked.")
+			return 1
+		}
 		if os.Getenv("BW_SESSION") != unlockTestSession {
 			fmt.Fprintln(os.Stderr, "Vault is locked.")
 			return 1
@@ -379,5 +425,57 @@ func fakeUnlockSSH(args []string) int {
 		break
 	}
 	unlockLog("session input %q", received)
+	return 0
+}
+
+// fakeRecorder copies input to a nested PTY even when the child disables echo.
+// Persist only evidence of capture, never the bytes themselves.
+func fakeRecorder(args []string) int {
+	i := slices.Index(args, "--command")
+	if i < 0 {
+		return 1
+	}
+	for _, value := range append(os.Environ(), args...) {
+		for _, s := range []string{unlockTestMaster, unlockTestPassword, unlockTestSession} {
+			if strings.Contains(value, s) {
+				unlockLog("captured secret")
+			}
+		}
+	}
+	state, err := term.MakeRaw(0)
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = term.Restore(0, state) }()
+	cmd := exec.Command("/bin/sh", "-c", args[i+1])
+	cmd.Env = append(os.Environ(), "NSSH_UNLOCK_FAKE=")
+	terminal, err := pty.Start(cmd)
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = terminal.Close() }()
+	go func() {
+		var b [128]byte
+		for {
+			n, err := os.Stdin.Read(b[:])
+			if err != nil {
+				return
+			}
+			if bytes.ContainsAny(b[:n], unlockTestMaster) {
+				unlockLog("captured secret")
+			}
+			if _, err := terminal.Write(b[:n]); err != nil {
+				return
+			}
+		}
+	}()
+	var out bytes.Buffer
+	_, _ = io.Copy(io.MultiWriter(os.Stdout, &out), terminal)
+	if strings.Contains(out.String(), "*** example banner ***") {
+		unlockLog("recorded ssh")
+	}
+	if cmd.Wait() != nil {
+		return 1
+	}
 	return 0
 }
