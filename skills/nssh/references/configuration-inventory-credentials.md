@@ -250,8 +250,18 @@ overrides that default through the same inheritance, including managed proxy
 hosts independently. `auth.lookup_timeout` bounds credential lookup and defaults
 to `10s`; a positive duration overrides it and zero inherits. Remote commands,
 REPL/host lists, SCP, non-terminal SSH and `BatchMode=yes` always fail without
-manual prompting. Automatic lookups use existing provider sessions rather than
-opening provider sign-in/unlock prompts.
+manual password fallback. Automatic lookups do not start `op signin` or
+`bw unlock`. They run `op` and `sops` without a controlling terminal or
+terminal input.
+
+Terminal isolation and `BatchMode` do not suppress desktop authorization.
+The [1Password desktop integration](https://developer.1password.com/docs/cli/app-integration/)
+can request Touch ID or Linux system authentication during a read. A SOPS age
+identity command that accesses [macOS Keychain](https://support.apple.com/guide/keychain-access/kyca1243/mac)
+can trigger a permission dialog. The provider and OS control these prompts.
+A lookup timeout bounds nssh's wait and cannot guarantee dismissal of a
+dialog. For unattended jobs, verify that the configured provider can authorize
+without user interaction. Interactive use retains native biometric approval.
 
 Either host layer can set `auth_disabled: true` to suppress credential
 resolution. A resolved `mode: key` also clears inherited password-provider

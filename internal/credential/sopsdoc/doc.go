@@ -9,7 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/ntwrknrd/nssh/internal/credential/internal/providercli"
 )
 
 type Runner interface {
@@ -109,13 +110,10 @@ func (r CLIRunner) Run(ctx context.Context, env []string, args ...string) ([]byt
 		command = "sops"
 	}
 	cmd := exec.CommandContext(ctx, command, args...)
-	if r.NonInteractive {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	}
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	out, err := cmd.CombinedOutput()
+	out, err := providercli.Output(ctx, cmd, r.NonInteractive)
 	if err != nil {
 		return out, fmt.Errorf("%s %s: %w", command, strings.Join(args, " "), err)
 	}
