@@ -42,6 +42,11 @@ type Secret struct {
 }
 
 // NewFromString creates a Secret from a string.
+// NewFromBytes moves the password into locked memory and wipes the input.
+func NewFromBytes(data []byte) *Secret {
+	return &Secret{buf: memguard.NewBufferFromBytes(data)}
+}
+
 func NewFromString(s string) *Secret {
 	return &Secret{buf: memguard.NewBufferFromBytes([]byte(s))}
 }

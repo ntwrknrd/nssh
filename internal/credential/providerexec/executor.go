@@ -157,7 +157,7 @@ func (BWCLIRunner) Run(ctx context.Context, env []string, stdin []byte, args ...
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("bw %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("bw lookup: %w", err)
 	}
 	return out, nil
 }

@@ -103,7 +103,14 @@ func runBitwardenUnlock() (session string, err error) {
 			return "", ErrUnlockCanceled
 		case err == nil:
 			return session, nil
-		case attempt == bitwardenUnlockAttempts || !bitwardenVaultLocked(ctx):
+		case attempt == bitwardenUnlockAttempts:
+			return "", fmt.Errorf("bw unlock --raw: %w", err)
+		}
+		locked, statusErr := bitwardenVaultLocked(ctx)
+		if ctx.Err() != nil || interrupted(statusErr) {
+			return "", ErrUnlockCanceled
+		}
+		if !locked {
 			return "", fmt.Errorf("bw unlock --raw: %w", err)
 		}
 	}
@@ -118,12 +125,12 @@ func bitwardenCommand(ctx context.Context, args ...string) *exec.Cmd {
 
 // bitwardenVaultLocked separates a wrong password, which is worth another
 // attempt, from failures such as a signed-out account.
-func bitwardenVaultLocked(ctx context.Context) bool {
+func bitwardenVaultLocked(ctx context.Context) (bool, error) {
 	out, err := bitwardenCommand(ctx, "status").Output()
 	var status struct {
 		Status string `json:"status"`
 	}
-	return err == nil && json.Unmarshal(out, &status) == nil && status.Status == "locked"
+	return err == nil && json.Unmarshal(out, &status) == nil && status.Status == "locked", err
 }
 
 func interrupted(err error) bool {

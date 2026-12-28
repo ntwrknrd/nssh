@@ -103,15 +103,15 @@ func ConnectHost(ctx context.Context, hostname string, sshArgs []string, opts ..
 	}
 	cfg := resolved.Config
 
-	recorded, err := maybeWrapWithRecording(resolved.Canonical, sshArgs, options)
+	if err := unlockCredentials(ctx, resolved, sshArgs, cfg, options); err != nil {
+		return err
+	}
+	recorded, err := maybeWrapWithRecording(ctx, resolved, resolved.Canonical, sshArgs, options)
 	if err != nil {
 		return err
 	}
 	if recorded {
 		return nil
-	}
-	if err := unlockCredentials(ctx, resolved, sshArgs, cfg, options); err != nil {
-		return err
 	}
 
 	audit := newConnectAudit(cfg)
@@ -738,13 +738,6 @@ func ConnectLiteralHost(ctx context.Context, hostname string, sshArgs []string, 
 	if len(opts) > 0 {
 		options = opts[0]
 	}
-	recorded, err := maybeWrapWithRecording(hostname, sshArgs, options)
-	if err != nil {
-		return err
-	}
-	if recorded {
-		return nil
-	}
 
 	explicitUser := extractExplicitUser(hostname, sshArgs)
 	resolved, err := ResolveLiteralHostForConnect(hostname, explicitUser)
@@ -754,6 +747,13 @@ func ConnectLiteralHost(ctx context.Context, hostname string, sshArgs []string, 
 	cfg := resolved.Config
 	if err := unlockCredentials(ctx, resolved, sshArgs, cfg, options); err != nil {
 		return err
+	}
+	recorded, err := maybeWrapWithRecording(ctx, resolved, hostname, sshArgs, options)
+	if err != nil {
+		return err
+	}
+	if recorded {
+		return nil
 	}
 
 	audit := newConnectAudit(cfg)

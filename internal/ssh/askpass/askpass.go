@@ -120,6 +120,9 @@ func (s *Server) ServeOnce(ctx context.Context) error {
 		return err
 	}
 	_ = s.listener.Close()
+	// A recorder can exit while the client is still sending its nonce.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	return s.serveConn(ctx, conn)
 }
 

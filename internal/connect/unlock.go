@@ -17,6 +17,11 @@ import (
 // connection. It must finish before ssh starts: from then on nssh relays stdin
 // to the ssh PTY, which would echo and forward part of a typed master password.
 func unlockCredentials(ctx context.Context, resolved *ResolvedHost, sshArgs []string, cfg *config.Config, opts Options) error {
+	// Only the outer process knows whether the original invocation had a
+	// terminal. A recorder-created PTY must never enable a vault prompt.
+	if os.Getenv("NSSH_RECORDING_INNER") == "1" {
+		return nil
+	}
 	terminal := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 	if resolved.registry == nil || !manualFallbackAllowed("", terminal, sshArgs, resolved.SSH) {
 		return nil
@@ -62,7 +67,7 @@ func passwordProviders(resolved *ResolvedHost) []string {
 	if !hasUnmanagedProxyTransport(resolved) {
 		add(resolved.AuthMode, resolved.Credential)
 	}
-	if resolved.Proxy != nil {
+	if resolved.Proxy != nil && manualFallbackAllowed("", true, nil, resolved.Proxy.ssh) {
 		add(resolved.Proxy.AuthMode, resolved.Proxy.Credential)
 	}
 	return names
