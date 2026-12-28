@@ -141,8 +141,13 @@ Supported providers:
   `keepalive: true` requires the runtime agent. If a user-driven lookup finds
   the account signed out, nssh runs `op signin` once and retries the credential
   command.
-- `bitwarden`: `bw` CLI, with lazy unlock. `BW_SESSION` is request-scoped unless
-  `warm_session: true` requires the runtime agent to retain it in memory.
+- `bitwarden`: `bw` CLI. Interactive SSH from a terminal runs `bw unlock` before
+  it starts SSH when the session is locked and no multiplexed connection is
+  ready. A wrong password allows two more attempts; Ctrl-C cancels the connection
+  with exit code 130. Remote commands, REPL/host lists, SCP and `BatchMode=yes`
+  never prompt and need a session that is already warm. `BW_SESSION` is
+  request-scoped unless `warm_session: true` requires the runtime agent to retain
+  it in memory.
 
 SOPS providers can set `age_key_command` to a nonsecret lookup command, such as
 an OS Keychain lookup. SOPS executes the command and consumes the returned age

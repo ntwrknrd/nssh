@@ -26,6 +26,13 @@ func ManageInterrupts() func() {
 	}
 }
 
+// SuspendInterrupts lets a foreground prompt handle SIGINT and restore the
+// terminal. Unlike ManageInterrupts, it keeps existing secrets usable afterward.
+func SuspendInterrupts() func() {
+	signal.Reset(os.Interrupt)
+	return memguard.CatchInterrupt
+}
+
 // Secret wraps memguard.LockedBuffer with panic-on-misuse semantics.
 // The API is designed to prevent accidental leaks:
 //   - No String/GoString/Format methods (panic on fmt usage)

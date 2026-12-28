@@ -110,6 +110,9 @@ func ConnectHost(ctx context.Context, hostname string, sshArgs []string, opts ..
 	if recorded {
 		return nil
 	}
+	if err := unlockCredentials(ctx, resolved, sshArgs, cfg, options); err != nil {
+		return err
+	}
 
 	audit := newConnectAudit(cfg)
 	if audit != nil {
@@ -749,6 +752,9 @@ func ConnectLiteralHost(ctx context.Context, hostname string, sshArgs []string, 
 		return fmt.Errorf("resolve literal host: %w", err)
 	}
 	cfg := resolved.Config
+	if err := unlockCredentials(ctx, resolved, sshArgs, cfg, options); err != nil {
+		return err
+	}
 
 	audit := newConnectAudit(cfg)
 	if audit != nil {
@@ -1008,6 +1014,10 @@ func handleCompatibilityFixes(ctx context.Context, query, explicitUser string, s
 			nextResolved, err = ResolveSmartHostForConnect(query, explicitUser, cfg)
 		} else {
 			nextResolved, err = ResolveHostForConnect(query, explicitUser, cfg)
+		}
+		if err == nil && resolved.unlocked {
+			// The previous connection may still read stdin, so do not prompt again.
+			err = nextResolved.refreshCredentials(resolved.registry)
 		}
 		if err != nil {
 			return result, err

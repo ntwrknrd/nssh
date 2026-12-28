@@ -83,6 +83,10 @@ preserve.
 - Each OpenSSH process receives at most one automatic password per target/proxy
   role. A failed role can restart authentication once with autofill disabled;
   authenticated sessions and remote commands are never retried for fallback.
+- Terminal SSH may unlock Bitwarden once, before nssh starts any authenticating
+  SSH process or reads stdin. The provider CLI owns that prompt, terminal echo
+  stays off until it exits, and unread input is discarded. Automatic lookups and
+  unattended requests never open a provider prompt.
 
 ## Connection And Trust
 

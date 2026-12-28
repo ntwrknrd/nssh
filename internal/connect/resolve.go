@@ -4,6 +4,7 @@ package connect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -52,6 +53,12 @@ type ResolvedHost struct {
 	Credential        *ResolvedCredential
 	Proxy             *ResolvedProxy
 	Config            *config.Config
+
+	// registry holds request-scoped provider sessions. resolveWith repeats
+	// credential resolution after one of them is unlocked.
+	registry    providerRegistry
+	resolveWith func(providerRegistry) (*ResolvedHost, error)
+	unlocked    bool
 }
 
 type ResolvedProxy struct {
@@ -146,7 +153,16 @@ func resolveCatalogHostForConnect(query, explicitUser string, c *config.Config, 
 		registry = nil
 	}
 
-	return resolveCatalogHostWithRegistry(query, explicitUser, c, hostData, registry, false)
+	resolveWith := func(registry providerRegistry) (*ResolvedHost, error) {
+		return resolveCatalogHostWithRegistry(query, explicitUser, c, hostData, registry, false)
+	}
+	resolved, err := resolveWith(registry)
+	if err != nil {
+		return nil, err
+	}
+	resolved.registry = registry
+	resolved.resolveWith = resolveWith
+	return resolved, nil
 }
 
 func resolveCatalogHostWithRegistry(query, explicitUser string, c *config.Config, hostData *ResolvedHostData, registry providerRegistry, strict bool) (*ResolvedHost, error) {
@@ -232,12 +248,13 @@ func resolveCatalogAuthCredential(c *config.Config, registry providerRegistry, h
 		lookupErr = err
 		lookupTimer.Emit()
 		if err != nil {
-			if !strict {
+			// Interactive connections unlock the provider and resolve again.
+			if !strict && !errors.Is(err, credential.ErrUnlockRequired) {
 				slog.Warn("credential resolution failed", "host", host.Hostname, "err", err)
 			}
 			// Preserve early username/provider errors for the same configured
 			// fallback policy and unattended failure path as lazy password errors.
-			cred = &ResolvedCredential{PasswordResolver: func(context.Context) (*secret.Secret, error) { return nil, lookupErr }}
+			cred = &ResolvedCredential{Provider: auth.CredentialProvider, PasswordResolver: func(context.Context) (*secret.Secret, error) { return nil, lookupErr }}
 		} else if cred != nil && credentialUser == "" {
 			credentialUser = cred.Username
 		}
