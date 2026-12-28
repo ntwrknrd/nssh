@@ -163,7 +163,8 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 	t.Run("recorder PTY does not make a pipe interactive", func(t *testing.T) {
 		f := newUnlockFixture(t, binary, "before", false, false)
 		cmd := exec.Command(binary, unlockTestHost)
-		cmd.Env = append(f.env, "NSSH_RECORD=1", "NSSH_FORBID_UNLOCK=1")
+		f.env = append(f.env, "NSSH_RECORD=1", "NSSH_FORBID_UNLOCK=1")
+		cmd.Env = f.env
 		output, err := cmd.CombinedOutput()
 		if err == nil || strings.Contains(f.log(), "bw unlock") || !strings.Contains(f.log(), "recorded ssh") {
 			t.Errorf("unexpected recorded pipe behavior: %v %s %s", err, output, f.log())
@@ -181,7 +182,7 @@ func TestBitwardenUnlockProcess(t *testing.T) {
 	})
 	t.Run("managed proxy BatchMode", func(t *testing.T) {
 		f := newUnlockFixture(t, binary, "before", false, false)
-		path := filepath.Join(f.dir, "config/nssh/config.yaml")
+		path := filepath.Join(f.dir, "config", "nssh", "config.yaml")
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
