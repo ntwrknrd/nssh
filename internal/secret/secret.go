@@ -26,6 +26,13 @@ func ManageInterrupts() func() {
 	}
 }
 
+// SuspendInterrupts lets a foreground prompt handle SIGINT and restore the
+// terminal. Unlike ManageInterrupts, it keeps existing secrets usable afterward.
+func SuspendInterrupts() func() {
+	signal.Reset(os.Interrupt)
+	return memguard.CatchInterrupt
+}
+
 // Secret wraps memguard.LockedBuffer with panic-on-misuse semantics.
 // The API is designed to prevent accidental leaks:
 //   - No String/GoString/Format methods (panic on fmt usage)
@@ -35,6 +42,11 @@ type Secret struct {
 }
 
 // NewFromString creates a Secret from a string.
+// NewFromBytes moves the password into locked memory and wipes the input.
+func NewFromBytes(data []byte) *Secret {
+	return &Secret{buf: memguard.NewBufferFromBytes(data)}
+}
+
 func NewFromString(s string) *Secret {
 	return &Secret{buf: memguard.NewBufferFromBytes([]byte(s))}
 }

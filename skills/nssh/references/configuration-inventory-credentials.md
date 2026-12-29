@@ -141,8 +141,13 @@ Supported providers:
   `keepalive: true` requires the runtime agent. If a user-driven lookup finds
   the account signed out, nssh runs `op signin` once and retries the credential
   command.
-- `bitwarden`: `bw` CLI, with lazy unlock. `BW_SESSION` is request-scoped unless
-  `warm_session: true` requires the runtime agent to retain it in memory.
+- `bitwarden`: `bw` CLI. Interactive SSH from a terminal runs `bw unlock` before
+  it starts SSH when the session is locked and no multiplexed connection is
+  ready. A wrong password allows two more attempts; Ctrl-C cancels the connection
+  with exit code 130. Remote commands, REPL/host lists, SCP and `BatchMode=yes`
+  never prompt and need a session that is already warm. `BW_SESSION` is
+  request-scoped unless `warm_session: true` requires the runtime agent to retain
+  it in memory.
 
 SOPS providers can set `age_key_command` to a nonsecret lookup command, such as
 an OS Keychain lookup. SOPS executes the command and consumes the returned age
@@ -245,8 +250,18 @@ overrides that default through the same inheritance, including managed proxy
 hosts independently. `auth.lookup_timeout` bounds credential lookup and defaults
 to `10s`; a positive duration overrides it and zero inherits. Remote commands,
 REPL/host lists, SCP, non-terminal SSH and `BatchMode=yes` always fail without
-manual prompting. Automatic lookups use existing provider sessions rather than
-opening provider sign-in/unlock prompts.
+manual password fallback. Automatic lookups do not start `op signin` or
+`bw unlock`. They run `op` and `sops` without a controlling terminal or
+terminal input.
+
+Terminal isolation and `BatchMode` do not suppress desktop authorization.
+The [1Password desktop integration](https://developer.1password.com/docs/cli/app-integration/)
+can request Touch ID or Linux system authentication during a read. A SOPS age
+identity command that accesses [macOS Keychain](https://support.apple.com/guide/keychain-access/kyca1243/mac)
+can trigger a permission dialog. The provider and OS control these prompts.
+A lookup timeout bounds nssh's wait and cannot guarantee dismissal of a
+dialog. For unattended jobs, verify that the configured provider can authorize
+without user interaction. Interactive use retains native biometric approval.
 
 Either host layer can set `auth_disabled: true` to suppress credential
 resolution. A resolved `mode: key` also clears inherited password-provider

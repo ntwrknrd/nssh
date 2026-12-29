@@ -4,6 +4,7 @@ package connect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -52,6 +53,12 @@ type ResolvedHost struct {
 	Credential        *ResolvedCredential
 	Proxy             *ResolvedProxy
 	Config            *config.Config
+
+	// registry holds request-scoped provider sessions. resolveWith repeats
+	// credential resolution after one of them is unlocked.
+	registry    providerRegistry
+	resolveWith func(providerRegistry) (*ResolvedHost, error)
+	unlocked    bool
 }
 
 type ResolvedProxy struct {
@@ -146,11 +153,20 @@ func resolveCatalogHostForConnect(query, explicitUser string, c *config.Config, 
 		registry = nil
 	}
 
-	return resolveCatalogHostWithRegistry(query, explicitUser, c, hostData, registry, false)
+	resolveWith := func(registry providerRegistry) (*ResolvedHost, error) {
+		return resolveCatalogHostWithRegistry(query, explicitUser, c, hostData, registry, false)
+	}
+	resolved, err := resolveWith(registry)
+	if err != nil {
+		return nil, err
+	}
+	resolved.registry = registry
+	resolved.resolveWith = resolveWith
+	return resolved, nil
 }
 
 func resolveCatalogHostWithRegistry(query, explicitUser string, c *config.Config, hostData *ResolvedHostData, registry providerRegistry, strict bool) (*ResolvedHost, error) {
-	auth, cred, username, err := resolveCatalogAuthCredential(c, registry, hostData, explicitUser, strict)
+	auth, cred, username, err := resolveCatalogAuthCredential(c, registry, recordTarget, hostData, explicitUser, strict)
 	if strict && err != nil {
 		return nil, fmt.Errorf("resolve credential: %w", err)
 	}
@@ -173,7 +189,7 @@ func resolveCatalogHostWithRegistry(query, explicitUser string, c *config.Config
 		Config:            c,
 	}
 	if hostData.ManagedProxy != nil {
-		proxyAuth, proxyCredential, proxyUsername, err := resolveCatalogAuthCredential(c, registry, hostData.ManagedProxy, hostData.ManagedProxy.Username, strict)
+		proxyAuth, proxyCredential, proxyUsername, err := resolveCatalogAuthCredential(c, registry, recordProxy, hostData.ManagedProxy, hostData.ManagedProxy.Username, strict)
 		if strict && err != nil {
 			destroyImmediateResolvedPasswords(resolved)
 			return nil, fmt.Errorf("resolve proxy credential: %w", err)
@@ -210,7 +226,7 @@ func deleteSSHOption(options config.SSHOptions, name string) {
 	}
 }
 
-func resolveCatalogAuthCredential(c *config.Config, registry providerRegistry, host *ResolvedHostData, explicitUser string, strict bool) (config.InventoryAuthResolution, *ResolvedCredential, string, error) {
+func resolveCatalogAuthCredential(c *config.Config, registry providerRegistry, recordingRole string, host *ResolvedHostData, explicitUser string, strict bool) (config.InventoryAuthResolution, *ResolvedCredential, string, error) {
 	if c == nil || host == nil {
 		return config.InventoryAuthResolution{}, nil, strings.TrimSpace(explicitUser), nil
 	}
@@ -228,16 +244,20 @@ func resolveCatalogAuthCredential(c *config.Config, registry providerRegistry, h
 	if registry != nil {
 		lookupTimer := connector.StartTiming(connector.TimingCredentialLookup)
 		var err error
-		cred, err = resolveInventoryCredential(registry, auth, explicitUser)
+		cred = recordedCredential(recordingRole, host.Canonical, explicitUser, auth)
+		if cred == nil {
+			cred, err = resolveInventoryCredential(registry, auth, explicitUser)
+		}
 		lookupErr = err
 		lookupTimer.Emit()
 		if err != nil {
-			if !strict {
+			// Interactive connections unlock the provider and resolve again.
+			if !strict && !errors.Is(err, credential.ErrUnlockRequired) {
 				slog.Warn("credential resolution failed", "host", host.Hostname, "err", err)
 			}
 			// Preserve early username/provider errors for the same configured
 			// fallback policy and unattended failure path as lazy password errors.
-			cred = &ResolvedCredential{PasswordResolver: func(context.Context) (*secret.Secret, error) { return nil, lookupErr }}
+			cred = &ResolvedCredential{Provider: auth.CredentialProvider, PasswordResolver: func(context.Context) (*secret.Secret, error) { return nil, lookupErr }}
 		} else if cred != nil && credentialUser == "" {
 			credentialUser = cred.Username
 		}

@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/ntwrknrd/nssh/internal/config"
+	"github.com/ntwrknrd/nssh/internal/credential/internal/providercli"
 	"github.com/ntwrknrd/nssh/internal/credential/sopsdoc"
 )
 
@@ -136,15 +136,12 @@ func NewConfiguredExecutor(cfg *config.Config) *Executor {
 
 func (OPCLIRunner) Run(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "op", args...)
-	if isNonInteractive(ctx) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	}
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	out, err := cmd.CombinedOutput()
+	out, err := providercli.Output(ctx, cmd, isNonInteractive(ctx))
 	if err != nil {
-		return out, fmt.Errorf("op %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("1Password CLI: %w", err)
 	}
 	return out, nil
 }
@@ -157,7 +154,7 @@ func (BWCLIRunner) Run(ctx context.Context, env []string, stdin []byte, args ...
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("bw %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("bw lookup: %w", err)
 	}
 	return out, nil
 }
@@ -380,14 +377,14 @@ func (e *Executor) handleOnePasswordGet(ctx context.Context, cfg *OnePasswordPro
 	args = append(args, "--format", "json", "--reveal")
 	out, err := runOnePasswordWithSignin(ctx, cfg, args...)
 	if err != nil {
-		if isRuntimeItemNotFound(out, err) {
+		if !errors.Is(err, exec.ErrNotFound) && isRuntimeItemNotFound(out, err) {
 			return ProviderResponse{Found: false}, nil
 		}
 		return ProviderResponse{}, err
 	}
 	var item onePasswordSessionItem
 	if err := json.Unmarshal(out, &item); err != nil {
-		return ProviderResponse{}, fmt.Errorf("parse 1Password item %q: %w", ref, err)
+		return ProviderResponse{}, errors.New("invalid 1Password item JSON")
 	}
 	if username == "" {
 		username = sessionItemField(item, "username")
@@ -417,7 +414,7 @@ func runOnePasswordWithSignin(ctx context.Context, cfg *OnePasswordProviderConfi
 		return out, err
 	}
 	if isNonInteractive(ctx) {
-		return nil, fmt.Errorf("1Password requires authentication before starting nssh repl")
+		return nil, fmt.Errorf("1Password requires authentication before automatic lookup: %w", err)
 	}
 	signinArgs := []string{"signin"}
 	if cfg.Account != "" {

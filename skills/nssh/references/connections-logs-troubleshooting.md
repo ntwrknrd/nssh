@@ -133,6 +133,10 @@ REPL/host lists and SCP never request manual passwords, even when invoked from
 a terminal. `BatchMode=yes` also prohibits fallback. No remote command or
 authenticated session is repeated.
 
+A locked Bitwarden provider is unlocked before SSH starts, so `bw` is the only
+reader of the terminal while the master password is typed. If the unlock fails,
+the lookup failure follows the fallback policy above.
+
 ## Agent Runtime
 
 Commands:

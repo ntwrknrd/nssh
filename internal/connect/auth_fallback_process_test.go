@@ -48,6 +48,8 @@ func TestInteractiveAuthFallbackProcess(t *testing.T) {
 		{"unattended rejection", "rejected", "manual", false, false},
 		{"unattended proxy", "proxy-missing", "manual", false, false},
 		{"BatchMode", "batch", "manual", true, false},
+		{"BatchMode proxy", "proxy-batch", "manual", true, false},
+		{"proxy disables fallback", "proxy-missing", "fail", true, false},
 		{"established session failure", "session-failure", "manual", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,10 +165,13 @@ func runAuthFallbackProcess() {
 	if strings.HasPrefix(scenario, "proxy-") {
 		host.Proxy = &ResolvedProxy{AuthMode: config.AuthModePassword, Credential: host.Credential, AuthFallback: host.AuthFallback, AuthLookupTimeout: host.AuthLookupTimeout}
 		host.AuthFallback = "fail"
+		if host.Proxy.AuthFallback == "fail" {
+			host.AuthFallback = "manual"
+		}
 		host.Credential = nil
 	}
 	var args []string
-	if scenario == "batch" {
+	if scenario == "batch" || scenario == "proxy-batch" {
 		args = []string{"-o", "BatchMode=yes"}
 	}
 	result := runResolvedConnection(context.Background(), host, args, config.DefaultConfig(), nil, Options{})

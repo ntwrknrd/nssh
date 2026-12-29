@@ -260,3 +260,36 @@ func TestServerProxyEnvUsesIsolatedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestServeOnceCancellationDuringHandshake(t *testing.T) {
+	server, err := NewServerWithResolver(func(context.Context) (*secret.Secret, error) { return nil, errors.New("unexpected lookup") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close() }()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- server.ServeOnce(ctx) }()
+	conn, err := net.Dial("unix", server.SocketPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	// ServeOnce unlinks the listening socket after accepting the client.
+	for deadline := time.Now().Add(time.Second); ; {
+		if _, err := os.Stat(server.SocketPath()); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("client was not accepted")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("canceled recording stuck waiting for askpass nonce")
+	}
+}
