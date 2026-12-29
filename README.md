@@ -11,10 +11,6 @@ inventory, auth policy, routing, and SSH options in nssh YAML config, resolves
 credentials from external password managers, injects passwords through OpenSSH
 prompts, and can record sessions.
 
-## Demo
-
-![Demo](docs/examples/demo.gif)
-
 ## Features
 
 - Smart connect: `nssh HOST`, `nssh user@HOST`, and `nssh --select` route
