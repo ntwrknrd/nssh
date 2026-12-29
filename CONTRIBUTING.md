@@ -16,7 +16,7 @@ make build
 ```
 
 Optional runtime tools depend on what you are testing: `sops`, `age`, `op`, `bw`,
-`fzf`, `asciinema`, Docker, and VHS.
+`fzf`, `asciinema`, and Docker.
 
 ## Build and test environment
 
@@ -48,7 +48,7 @@ lint, and cross-compilation for all
 four release platforms. Native macOS CI runs `make check` with the same Go version
 and core checks. CI additionally verifies the pushed revision and native macOS
 behavior. Tagged releases also pass the shared Linux verification before
-packaging and publishing; demo recording generation remains a separate job.
+packaging and publishing.
 
 For native Linux or an existing Linux checkout, run:
 
@@ -129,8 +129,8 @@ connector timing markers.
 - The embedded first-run config template is
   `internal/config/example_config.yaml`; `internal/config/embed.go` exposes it
   to `nssh self init`.
-- Demo media and example command outputs under `docs/examples/` are retained as
-  examples/assets, not narrative docs.
+- Example command outputs under `docs/examples/` are retained as examples,
+  not narrative docs.
 
 After changing command flags, help text, or generated examples, run:
 

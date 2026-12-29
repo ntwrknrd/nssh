@@ -1,8 +1,7 @@
 .PHONY: build test check verify check-go check-deps check-format lint cross-build \
         container-build container-test \
         package-macos-arm64 \
-        darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 \
-        recordings recordings-up recordings-down recordings-clean
+        darwin-arm64 darwin-amd64 linux-amd64 linux-arm64
 
 # Output directory for builds (customize with: make build OUTPUT_DIR=/some/path)
 OUTPUT_DIR ?= ./
@@ -85,19 +84,3 @@ container-build:
 
 container-test: container-build
 	$(CONTAINER_RUNTIME) run --rm $(CONTAINER_IMAGE)
-
-# Recording targets (VHS-based) - generates gif recordings
-recordings: recordings-up
-	docker compose -f test/docker/docker-compose.yml exec -T vhs-runner /vhs/setup-env.sh
-	docker compose -f test/docker/docker-compose.yml exec -T vhs-runner vhs -o /output/demo.gif /vhs/full-demo.tape
-	$(MAKE) recordings-down
-
-recordings-up:
-	VERSION=dev docker compose -f test/docker/docker-compose.yml up -d --build vhs-runner sshd-pwd sshd-key
-
-recordings-down:
-	docker compose -f test/docker/docker-compose.yml down
-
-recordings-clean:
-	docker compose -f test/docker/docker-compose.yml down -v --rmi local
-	rm -f docs/examples/demo.gif
